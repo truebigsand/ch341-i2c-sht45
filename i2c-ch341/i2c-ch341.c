@@ -11,9 +11,12 @@
  *
  * Only the I2C interface is implemented. The GPIO, interrupt and UIO
  * interfaces of the chip are left alone.
+ *
+ * The stream command encoding follows the CH341A datasheet. An earlier
+ * implementation of the same protocol is Gunar Schorcht's i2c-ch341-usb
+ * driver, also GPL-2.0, which served as a cross-check for the byte layout.
  */
 
-#include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -95,6 +98,18 @@ static int ch341_set_speed(struct ch341_i2c *ch)
 }
 
 /*
+ * Best effort bus release after a failed transfer. A message that stopped
+ * half way leaves the bus asserted, so push a STOP to free it again.
+ */
+static void ch341_bus_stop(struct ch341_i2c *ch)
+{
+	ch->out[0] = CH341_CMD_STREAM;
+	ch->out[1] = CH341_CMD_STM_STO;
+	ch->out[2] = CH341_CMD_STM_END;
+	ch341_packet(ch, 3, 0);
+}
+
+/*
  * A write message becomes one packet per 27 bytes of payload:
  *
  *   STREAM | STA | OUT n | addr | data... | [STO] | END
@@ -132,7 +147,8 @@ static int ch341_write_msg(struct ch341_i2c *ch, struct i2c_msg *msg, bool last)
 			ch->out[k++] = CH341_CMD_STM_OUT | chunk;
 		}
 
-		memcpy(&ch->out[k], msg->buf + sent, chunk);
+		if (chunk)
+			memcpy(&ch->out[k], msg->buf + sent, chunk);
 		k += chunk;
 		sent += chunk;
 
@@ -184,7 +200,8 @@ static int ch341_read_msg(struct ch341_i2c *ch, struct i2c_msg *msg, bool last)
 	if (ret)
 		return ret;
 
-	memcpy(msg->buf, ch->in, msg->len);
+	if (msg->len)
+		memcpy(msg->buf, ch->in, msg->len);
 
 	return 0;
 }
@@ -217,8 +234,10 @@ static int ch341_xfer(struct i2c_adapter *adap, struct i2c_msg *msgs, int num)
 		else
 			ret = ch341_write_msg(ch, &msgs[i], last);
 
-		if (ret)
+		if (ret) {
+			ch341_bus_stop(ch);
 			break;
+		}
 	}
 
 	mutex_unlock(&ch->lock);
@@ -328,6 +347,6 @@ static struct usb_driver ch341_driver = {
 
 module_usb_driver(ch341_driver);
 
-MODULE_AUTHOR("tzf");
+MODULE_AUTHOR("truebigsand");
 MODULE_DESCRIPTION("I2C adapter for the CH341A USB bridge");
 MODULE_LICENSE("GPL");

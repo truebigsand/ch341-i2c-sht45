@@ -7,6 +7,9 @@
  * measurement when the cached value is older than update_interval. Unlike the
  * in-tree sht4x driver the interval may be lowered to 20 ms, and the
  * repeatability used for the measurement can be selected at runtime.
+ *
+ * Command bytes, delays and the conversion formulas follow the Sensirion
+ * SHT4x datasheet.
  */
 
 #include <linux/crc8.h>
@@ -338,6 +341,6 @@ static struct i2c_driver sht45_driver = {
 
 module_i2c_driver(sht45_driver);
 
-MODULE_AUTHOR("tzf");
+MODULE_AUTHOR("truebigsand");
 MODULE_DESCRIPTION("SHT45 humidity and temperature sensor driver");
 MODULE_LICENSE("GPL");
